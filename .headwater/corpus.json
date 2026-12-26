@@ -1,0 +1,34 @@
+{
+  "headwater:generated": "corpus_descriptor. `headwater generate` writes this file, and `headwater generate --check` holds it. Edit the corpus, not this file.",
+  "descriptor_version": "1.2",
+  "emitter_set": 1,
+  "corpora": [
+    {
+      "root": "docs",
+      "excluded": [],
+      "taxonomy": {
+        "package": "headwater/standard",
+        "version": "5.10.1",
+        "lock": "sha256:dec0a8087f0d776f60286f89abd4010f476d86ae9e8095fed239a87e96d7c671"
+      },
+      "entry_points": [
+        {
+          "shelf": "decisions",
+          "path": "docs/decisions/0001-the-phone-controls-the-heater-directly.md",
+          "id": "AH-DR-0001"
+        },
+        {
+          "shelf": "specifications",
+          "path": "docs/specifications/airheater-ble-protocol.md",
+          "id": "AH-SPEC-airheater-ble-protocol"
+        },
+        {
+          "shelf": "how_to",
+          "path": "docs/how-to/build-and-install-the-app.md",
+          "id": "AH-HOW-build-and-install-the-app"
+        }
+      ],
+      "exports": []
+    }
+  ]
+}

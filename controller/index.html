@@ -1,0 +1,86 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Caravan heat</title>
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fff,#17191a);--ink:light-dark(#1b1f20,#eef0ee);--dim:light-dark(#5b6365,#a6aeae);--line:light-dark(#d5d9d8,#3a4041);--field:light-dark(#f1f3f2,#232728);--hot:light-dark(#c4401c,#ff8a5c);--heat:light-dark(#fbd9cb,#5a2c1d);--act:light-dark(#1b1f20,#eef0ee);--actink:light-dark(#fff,#17191a)}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,sans-serif}
+main{max-width:860px;margin:auto;padding:20px max(16px,4vw) 60px}
+h1{font-size:18px;margin:0}h2{font-size:20px;margin:36px 0 8px}h3{font-size:16px;margin:22px 0 4px}
+p{margin:4px 0}.dim{color:var(--dim)}.row{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
+#temp{font-size:clamp(64px,20vw,112px);line-height:1;font-weight:600;letter-spacing:-.03em;margin-top:14px;font-variant-numeric:tabular-nums}
+#summary{font-size:20px;font-weight:600}
+.note{background:var(--field);padding:12px 14px;border-radius:8px;margin:12px 0}.bad{background:var(--heat)}
+button,input{font:inherit;min-height:44px;border-radius:8px}
+button{border:1px solid var(--line);background:var(--field);color:var(--ink);padding:0 16px;cursor:pointer}
+button.main{background:var(--act);color:var(--actink);border-color:var(--act)}button:disabled{opacity:.5}
+input:not([type=checkbox]){border:1px solid var(--line);background:var(--bg);color:var(--ink);padding:0 10px;width:110px}
+input.addr{width:200px}input[type=checkbox]{width:24px;min-height:24px;height:24px;flex:none;accent-color:var(--hot)}
+:focus-visible{outline:3px solid var(--hot);outline-offset:2px}
+label.set{display:flex;justify-content:space-between;align-items:center;gap:14px;padding:8px 0;border-bottom:1px solid var(--line)}
+label.set>span:last-child{flex:none}
+.days button{width:44px;padding:0}.days button[aria-pressed=true]{background:var(--act);color:var(--actink)}
+.period{border-bottom:1px solid var(--line);padding:12px 0;display:grid;gap:10px}.days{gap:4px}
+svg{display:block;width:100%;height:230px;margin-top:14px}svg text{fill:var(--dim);font-size:13px}
+#events{list-style:none;padding:0;margin:0}#events li{padding:7px 0;border-bottom:1px solid var(--line);display:flex;gap:14px}#events time{color:var(--dim);flex:none;width:92px}
+#savebar{position:sticky;bottom:0;background:var(--bg);padding:12px 0;border-top:1px solid var(--line)}
+[hidden]{display:none!important}
+</style></head><body><main>
+<div class="row" style="justify-content:space-between"><h1>Caravan heat</h1><span id="mode" class="dim"></span></div>
+<p id="error" class="note bad" role="alert" hidden></p>
+<div id="temp">--</div><p id="summary">Loading</p><p id="detail" class="dim"></p>
+<div id="lock" class="note bad" hidden><p id="locktext"></p><button id="clear">Clear and allow starts</button></div>
+<div class="row" style="margin-top:16px">
+<button id="auto" class="main"></button><button id="resume" hidden>Back to automatic</button><button id="on">Turn on</button><button id="off">Turn off</button></div>
+<p class="dim">Turning the heater on or off here, or at the heater, pauses automatic heating. While paused, the controller won't turn it off for you.</p>
+<svg id="chart" role="img" aria-label="Temperature over the last 24 hours"></svg><p class="dim">Last 24 hours. Shaded: heater on. Dashed: turn-on and turn-off temperatures.</p>
+<form id="form"><h2>Schedule</h2><p class="dim">Heating is only allowed in these periods. An end time earlier than the start runs into the next day; the days are the days it starts.</p>
+<div id="periods"></div><button type="button" id="add" style="margin-top:12px">Add a period</button><div id="settings"></div>
+<div id="savebar" class="row" hidden><button class="main" id="save" disabled>Save settings</button><button type="button" id="undo" disabled>Undo changes</button><span id="saved" role="status"></span></div></form>
+<h2>Activity</h2><ul id="events"></ul></main>
+<script>{
+const $=i=>document.getElementById(i),el=(t,p={},...k)=>{const e=Object.assign(document.createElement(t),p);e.append(...k);return e};
+const token=location.hash.slice(1)||localStorage.heatToken||'';if(location.hash){localStorage.heatToken=token;history.replaceState(null,'',location.pathname)}
+const time=s=>new Date(s*1000).toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'});
+const steps={0:'idle',1:'self-check',2:'lighting',3:'heating',4:'cooling down',5:'standby',6:'ventilating'};
+let spec,st,draft,dirty=false;
+async function api(path,body){const r=await fetch('/api/'+path,{method:body?'POST':'GET',headers:{'X-Token':token,'Content-Type':'application/json'},body:body&&JSON.stringify(body)});const j=await r.json();if(!r.ok)throw Error(j.error);return j}
+function fail(e){$('error').textContent=e instanceof TypeError?"Can't reach the controller. What you see may be out of date.":e.message;$('error').hidden=false}
+function touch(){dirty=true;$('savebar').hidden=false;$('save').disabled=$('undo').disabled=false;$('saved').textContent='Not saved yet'}
+function form(){
+ draft=structuredClone(st.config);dirty=false;$('save').disabled=$('undo').disabled=true;
+ const g={};const put=(name,n)=>(g[name]??=[]).push(n);
+ for(const[k,[label,group,unit,,lo,hi]]of Object.entries(spec.numbers)){const i=el('input',{type:'number',id:k,value:draft[k],min:lo,max:hi,step:spec.whole.includes(k)?1:'any',required:true});i.oninput=()=>{draft[k]=i.valueAsNumber;touch()};put(group,el('label',{className:'set'},el('span',{},label),el('span',{},i,unit?' '+unit:'')))}
+ for(const[k,[label,group]]of Object.entries(spec.addresses)){const i=el('input',{id:k,className:'addr',value:draft[k],placeholder:'AA:BB:CC:DD:EE:FF'});i.oninput=()=>{draft[k]=i.value.trim();touch()};put(group,el('label',{className:'set'},el('span',{},label),el('span',{},i)))}
+ for(const[k,[label,group]]of Object.entries(spec.flags)){if(!group)continue;const i=el('input',{type:'checkbox',id:k,checked:draft[k]});i.onchange=()=>{draft[k]=i.checked;touch()};put(group,el('label',{className:'set'},el('span',{},label),el('span',{},i)))}
+ $('settings').replaceChildren(...['Schedule','Temperature','Timing','Heater','Safety','Devices'].flatMap(n=>g[n]?[...(n=='Schedule'?[]:[el('h2',{},n)]),...g[n]]:[]));periods()}
+function periods(){$('periods').replaceChildren(...draft.schedule.map((w,n)=>{
+ const t=(k,label)=>{const i=el('input',{type:'time',value:w[k],required:true,id:k+n});i.setAttribute('aria-label',label);i.oninput=()=>{w[k]=i.value;touch()};return i};
+ const days=['Mon','Tue','Wed','Thu','Fri','Sat','Sun'].map((d,x)=>{const b=el('button',{type:'button',textContent:d.slice(0,2)});b.setAttribute('aria-label',d);b.setAttribute('aria-pressed',w.days.includes(x));b.onclick=()=>{w.days=w.days.includes(x)?w.days.filter(y=>y!=x):[...w.days,x];b.setAttribute('aria-pressed',w.days.includes(x));touch()};return b});
+ const rm=el('button',{type:'button',textContent:'Remove'});rm.onclick=()=>{draft.schedule.splice(n,1);touch();periods()};
+ return el('div',{className:'period'},el('div',{className:'row'},t('start','From'),'to',t('end','Until'),rm),el('div',{className:'row days'},...days))}));
+ if(!draft.schedule.length)$('periods').append(el('p',{},'No periods, so automatic heating will never start.'))}
+function chart(){const s=$('chart'),W=s.clientWidth,H=230,ns='http://www.w3.org/2000/svg';s.replaceChildren();s.setAttribute('viewBox',`0 0 ${W} ${H}`);
+ const add=(t,a,x)=>{const e=document.createElementNS(ns,t);for(const k in a)e.setAttribute(k,a[k]);if(x)e.textContent=x;s.append(e)};
+ const p=st.points,c=st.config,v=p.map(q=>q[1]).filter(q=>q!=null);if(v.length<2)return add('text',{x:0,y:30},'The chart appears after a few readings.');
+ const a=Math.min(p[0][0],st.now-3600),b=st.now,lo=Math.floor(Math.min(...v,c.on_below)-1),hi=Math.ceil(Math.max(...v,c.off_above)+1),L=34,X=t=>L+(t-a)/(b-a)*(W-L-4),Y=t=>8+(hi-t)/(hi-lo)*(H-34);
+ p.forEach((q,i)=>{if(q[2]==1){const e=p[i+1]?Math.min(p[i+1][0],q[0]+600):b;add('rect',{x:X(q[0]),y:8,width:Math.max(.5,X(e)-X(q[0])+.3),height:H-34,fill:'var(--heat)'})}});
+ for(const t of[c.on_below,c.off_above]){add('line',{x1:L,x2:W,y1:Y(t),y2:Y(t),stroke:'var(--dim)','stroke-dasharray':'4 4'});add('text',{x:0,y:Y(t)+5},t+'°')}
+ let d='',last=0;for(const[t,y]of p){if(y==null)continue;d+=(d&&t-last<900?'L':'M')+X(t).toFixed(1)+' '+Y(y).toFixed(1);last=t}
+ add('path',{d,fill:'none',stroke:'var(--hot)','stroke-width':2.5,'stroke-linejoin':'round'});
+ add('text',{x:L,y:H-6},time(a));add('text',{x:W-4,y:H-6,'text-anchor':'end'},time(b))}
+function show(j){st=j;const h=j.heater,c=j.config;$('error').hidden=true;$('mode').textContent=j.live?'':'Simulation, not your heater';
+ $('temp').textContent=j.temp==null?'--':j.temp.toFixed(1)+'°';$('summary').textContent=j.ready?j.summary:'Enter the heater and thermometer addresses under Devices';
+ $('detail').textContent=[j.temp==null?'No recent thermometer reading':null,h?`Heater ${h.on||h.step?steps[h.step]??'step '+h.step:'off'}${h.V?`, ${h.V} V`:''}`:'Heater not reachable',j.window_end?`Allowed until ${time(j.window_end)}`:null,j.temp_ts?`Updated ${time(j.temp_ts)}`:null].filter(Boolean).join(' · ');
+ $('lock').hidden=!j.lockout;$('locktext').textContent=j.lockout?`${j.lockout}. Automatic starts are blocked.`:'';
+ $('auto').textContent=c.enabled?'Disable automatic heating':'Enable automatic heating';$('resume').hidden=!(c.enabled&&j.paused);$('on').disabled=$('off').disabled=!j.ready;
+ $('events').replaceChildren(...j.events.map(([t,m])=>el('li',{},el('time',{},new Date(t*1000).toLocaleDateString([],{day:'numeric',month:'short'})+' '+time(t)),el('span',{},m))));chart()}
+const act=(id,f)=>$(id).onclick=async()=>{try{show(await f())}catch(e){fail(e)}};
+for(const a of['on','off','resume','clear'])act(a,()=>api('action',{action:a}));
+act('auto',()=>api('config',{enabled:!st.config.enabled}));
+$('add').onclick=()=>{draft.schedule.push({start:'20:00',end:'07:00',days:[0,1,2,3,4,5,6]});touch();periods()};
+$('undo').onclick=()=>{form();$('savebar').hidden=true};
+$('form').onsubmit=async e=>{e.preventDefault();try{const{enabled,...rest}=draft;show(await api('config',rest));form();$('saved').textContent='Saved'}catch(x){$('saved').textContent=x.message}};
+const ro=new ResizeObserver(()=>st&&chart());ro.observe($('chart'));
+async function tick(){try{if(!spec)spec=await api('spec');show(await api('state'));if(!draft)form()}catch(e){fail(e)}setTimeout(tick,4000)}tick();
+}</script></body></html>
