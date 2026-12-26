@@ -15,7 +15,8 @@ Caravan Water, the replacement for the eFlow app.
 <img src="docs/images/widget.png" alt="The home-screen widget with the temperature and a Turn off button" width="400">
 
 **Status:** the app reads a real heater and thermometer from the phone, and its control rules
-pass their tests against a simulated heater. It has not yet switched the real heater on or off.
+pass their tests against a simulated heater. Its on and off buttons have worked on the real
+heater once. Automatic heating has not yet been run overnight.
 
 **If the phone dies or loses Bluetooth while the heater is on, the heater keeps running.**
 Have a working carbon monoxide alarm.
@@ -59,6 +60,12 @@ data from the simulated heater:
 ```sh
 scripts/update-doc-images.sh
 ```
+
+## Web page
+
+`site/` is the page at <https://jameswbaxter.github.io/caravan-heat/>, plain HTML and CSS. A push to
+`main` publishes it (`.github/workflows/pages.yml`). `site.css` is shared with the
+[Caravan Water](https://github.com/jameswbaxter/caravan-water) page, so change both copies together.
 
 ## Documentation is checked
 

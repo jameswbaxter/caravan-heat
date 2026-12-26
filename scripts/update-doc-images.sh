@@ -12,4 +12,6 @@ done
 cd ../docs/images
 magick heating.png settings.png dark.png -bordercolor '#8B9496' -border 1 -bordercolor '#F1F3F2' -border 12 +append screens.png
 magick widget.png -bordercolor '#3A2A24' -border 1 -fuzz 3% -trim +repage -border 16 widget.png
+# The web page in site/ shows the same screens.
+for name in heating settings dark; do cp "$name.png" ../../site/img/; done
 ls -1
