@@ -20,7 +20,7 @@ relations:
 
 Caravan Heat (`caravan.heat`) heats one caravan with one legacy generation 1 diesel heater and one Govee H5075 thermometer. It runs on Android 12 (API 31) and later. It speaks the protocol in [AH-SPEC-airheater-ble-protocol](airheater-ble-protocol.md). The source is under [`android/`](../../android/).
 
-On a Pixel 10 Pro XL it reads the real heater and thermometer. Turning the real heater on and off from the app has not been tried; those rules have run against a simulated heater only.
+On a Pixel 10 Pro XL it reads the real heater and thermometer. **Turn on** and **Turn off** have worked on the real heater. The automatic rules have run against a simulated heater only.
 
 ## Behavior
 
