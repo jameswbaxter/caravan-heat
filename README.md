@@ -60,6 +60,12 @@ data from the simulated heater:
 scripts/update-doc-images.sh
 ```
 
+## Web page
+
+`site/` is the page at <https://jameswbaxter.github.io/caravan-heat/>, plain HTML and CSS. A push to
+`main` publishes it (`.github/workflows/pages.yml`). `site.css` is shared with the
+[Caravan Water](https://github.com/jameswbaxter/caravan-water) page, so change both copies together.
+
 ## Documentation is checked
 
 The pages under `docs/` follow a taxonomy that [headwater](https://headwater.tools/) checks.
