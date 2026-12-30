@@ -4,7 +4,7 @@ title: "The phone controls the heater directly"
 status: current
 status_since: 2026-12-26
 summary: "The Android app talks to the heater and thermometer itself from a foreground service, so the phone stays in the caravan while heating is scheduled. A laptop or ESP32 controller with the phone as a remote was set aside."
-last_verified: 2026-12-26
+last_verified: 2026-12-30
 relations:
   traces_to:
     - AH-SPEC-airheater-ble-protocol
@@ -18,8 +18,9 @@ The heater's own timer did not fire in two tests, so something else must send on
 
 ## Decision
 
-- The Android app runs the control rules itself, in a `connectedDevice` foreground service with a permanent notification.
+- The Android app runs the control rules itself, in a `connectedDevice` foreground service with a permanent notification while it runs.
 - The service holds a partial wake lock during a scheduled period and while the heater is on. An exact alarm restarts it if Android kills it.
+- Outside the schedule with the heater off, the service stops to save the phone's battery, and an exact alarm starts it at the next period.
 - The rules live in `caravan.heat.core`, with no Android code, so they run in unit tests against a simulated heater. The laptop version in [`controller/`](../../controller/) has the same rules in Python.
 
 ## Consequences

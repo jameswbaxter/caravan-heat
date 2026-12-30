@@ -7,7 +7,7 @@ import java.time.LocalDateTime
 import java.time.LocalTime
 import java.time.ZoneId
 
-private fun ts(s: String) = LocalDateTime.parse(s).atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
+internal fun ts(s: String) = LocalDateTime.parse(s).atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
 
 /** Heater timings from the live tests; caravan warmth roughly as logged on 25 December. */
 class Sim(var t: Long, var air: Double) {
@@ -51,11 +51,19 @@ class Rig(start: String = "2026-12-26T19:30", air: Double = 24.0, settings: Sett
     val log = mutableListOf<String>()
     var core = Controller(settings.copy(enabled = true, heaterAddr = "AA:AA:AA:AA:AA:AA", goveeAddr = "BB:BB:BB:BB:BB:BB"), Memory(), now) { log += it }
     var deaf = false
+    /** Skip cycles while there is nothing to control, as the service does. */
+    var sleeps = false
+    val awake = mutableListOf<Long>()
+    private var slept = false
     val temps = mutableListOf<Pair<Long, Double>>()
 
     fun until(s: String) = apply {
         while (now < ts(s)) {
             sim.advance(now)
+            if (sleeps && !core.active(now)) { slept = true; now += 60_000; continue }
+            if (slept) core.woke(now)
+            slept = false
+            awake += now
             if (sim.sensorOk) core.observe(now, Reading(Math.round(sim.air * 10) / 10.0, 50.0, 100))
             core.observe(now, sim.heater(now))
             val c = core.decide(now)
@@ -127,6 +135,32 @@ class ControllerTest {
         r.sim.switch(true, r.now)
         r.until("2026-12-26T19:50")
         assertTrue(r.sim.on && r.switches.isEmpty())
+    }
+
+    @Test fun sleepsOutsideTheSchedule() {
+        val r = Rig("2026-12-26T12:00", 15.0).apply { sleeps = true }.until("2026-12-28T12:00")
+        assertTrue(r.order.size >= 4)
+        assertFalse(r.sim.on)
+        assertTrue(r.awake.all { t -> listOf("26T20:00" to "27T07:05", "27T20:00" to "28T07:05").any { (a, b) -> t in ts("2026-12-$a")..ts("2026-12-$b") } })
+    }
+
+    @Test fun staysAwakeUntilTheHeaterIsOff() {
+        val r = Rig("2026-12-27T05:30", 10.0).apply { sleeps = true }.until("2026-12-27T06:55")
+        r.sim.linkOk = false
+        assertTrue(r.until("2026-12-27T09:00").sim.on)
+        r.sim.linkOk = true
+        assertFalse(r.until("2026-12-27T09:02").sim.on)
+        assertFalse(r.core.active(r.now))
+    }
+
+    @Test fun scheduledStartTakesOverAHeaterSwitchedOnDuringSleep() {
+        val r = Rig("2026-12-27T05:30", 10.0).apply { sleeps = true }.until("2026-12-27T18:00")
+        r.sim.switch(true, r.now)
+        r.sim.sensorOk = false
+        r.until("2026-12-27T20:03")
+        assertFalse(r.core.paused)
+        assertTrue(r.core.autoHeating && r.sim.on)      // the silent thermometer still gets its 5 minutes
+        assertFalse(r.until("2026-12-27T20:08").sim.on)
     }
 
     @Test fun buttonsPauseAndResume() {

@@ -41,13 +41,13 @@ class MainActivity : ComponentActivity() {
 
     override fun onStart() {
         super.onStart()
-        heat.visible = true
+        heat.show()
         refresh()
     }
 
     override fun onStop() {
         super.onStop()
-        heat.visible = false
+        heat.hide()
     }
 
     override fun onResume() {

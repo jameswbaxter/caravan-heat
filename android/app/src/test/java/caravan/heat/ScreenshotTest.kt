@@ -3,7 +3,11 @@ package caravan.heat
 import android.view.View as AndroidView
 import android.widget.LinearLayout
 import android.widget.TextView
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
 import app.cash.paparazzi.DeviceConfig
 import app.cash.paparazzi.Paparazzi
 import caravan.heat.core.HeaterStatus
@@ -12,6 +16,8 @@ import caravan.heat.run.Event
 import caravan.heat.run.Point
 import caravan.heat.run.View
 import caravan.heat.ui.HeatTheme
+import caravan.heat.ui.History
+import caravan.heat.ui.Window
 import caravan.heat.ui.Notice
 import caravan.heat.ui.Shell
 import org.junit.Rule
@@ -37,6 +43,17 @@ class ScreenshotTest {
     @Composable private fun Frame(dark: Boolean, c: @Composable () -> Unit) = HeatTheme(dark, c)
 
     @Test fun heating() = shot(false, night, 0)
+    /** Three days of history: a whole night, then one evening zoomed in. Not used in the docs. */
+    private fun history(w: Window) {
+        val r = Rig("2026-12-26T12:00", 15.0).apply { sleeps = true }.until("2026-12-29T09:00")
+        val on = r.switches
+        val points = r.awake.map { t -> Point(t, r.temps.first { it.first == t }.second, on.lastOrNull { it.first <= t }?.second ?: false) }
+        paparazzi.snapshot { Frame(false) { Column(Modifier.padding(20.dp)) { History(points, r.core.settings, r.now, w) } } }
+    }
+
+    @Test fun historyDays() = history(Window(3 * 86_400_000L))
+    @Test fun historyZoomed() = history(Window(5 * 3_600_000L, ts("2026-12-28T01:00")))
+
     @Test fun dark() = shot(true, night.copy(paused = true, summary = "Paused after a manual change", lockout = "Battery fell to 10.1 V while lighting"), 0)
     @Test fun settings() = shot(false, night, 1)
     /** The widget on a home screen, while heating. */

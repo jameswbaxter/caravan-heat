@@ -1,6 +1,5 @@
 package caravan.heat.ui
 
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.*
@@ -15,23 +14,14 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.PathEffect
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.StrokeJoin
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import caravan.heat.R
@@ -42,16 +32,11 @@ import caravan.heat.core.NUMBERS
 import caravan.heat.core.Period
 import caravan.heat.core.Schedule
 import caravan.heat.core.Settings
-import caravan.heat.run.Point
 import caravan.heat.run.View
 import java.text.SimpleDateFormat
 import java.time.LocalTime
 import java.util.Date
 import java.util.Locale
-import kotlin.math.ceil
-import kotlin.math.floor
-import kotlin.math.max
-import kotlin.math.min
 
 class Notice(val text: String, val button: String?, val action: () -> Unit)
 
@@ -95,7 +80,7 @@ fun Shell(
 private fun clock(at: Long) = SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date(at))
 
 @Composable
-private fun Dim(text: String, modifier: Modifier = Modifier) = Text(text, modifier, MaterialTheme.colorScheme.onSurfaceVariant, 14.sp)
+internal fun Dim(text: String, modifier: Modifier = Modifier) = Text(text, modifier, MaterialTheme.colorScheme.onSurfaceVariant, 14.sp)
 
 @Composable
 private fun Head(text: String) = Text(text, Modifier.padding(top = 28.dp, bottom = 6.dp), fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
@@ -149,55 +134,16 @@ fun HeatScreen(v: View, notices: List<Notice>, act: (Action) -> Unit, enable: (B
             OutlinedButton({ act(Action.OFF) }, Modifier.weight(1f).heightIn(48.dp)) { Text("Turn off") }
         }
         Dim("These buttons, or switching the heater by hand, pause automatic heating. While paused, the app won't turn the heater off for you.", Modifier.padding(top = 8.dp))
-        Head("Last 24 hours")
-        Chart(v.points, v.settings, v.now, Modifier.fillMaxWidth().height(200.dp))
-        Dim("Shaded: heater on. Dashed: turn-on and turn-off temperatures.", Modifier.padding(top = 6.dp))
+        Head("History")
+        History(v.points, v.settings, v.now)
         Head("Activity")
         if (v.events.isEmpty()) Dim("Nothing yet")
-        for (e in v.events.take(30)) Row(Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
+        var all by rememberSaveable { mutableStateOf(false) }
+        for (e in v.events.take(if (all) 40 else 6)) Row(Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
             Dim(SimpleDateFormat("d MMM HH:mm", Locale.getDefault()).format(Date(e.at)), Modifier.width(104.dp))
             Text(e.text, Modifier.weight(1f), fontSize = 15.sp)
         }
-    }
-}
-
-@Composable
-private fun Chart(points: List<Point>, s: Settings, now: Long, modifier: Modifier) {
-    val temps = points.mapNotNull { it.temp }
-    if (temps.size < 2) return Dim("The chart appears after a few readings.")
-    val colors = MaterialTheme.colorScheme
-    val measure = rememberTextMeasurer()
-    val style = TextStyle(colors.onSurfaceVariant, 13.sp)
-    Canvas(modifier.semantics { contentDescription = "Temperature from ${temps.min()} to ${temps.max()} degrees" }) {
-        val left = 36.dp.toPx()
-        val bottom = size.height - 22.dp.toPx()
-        val from = min(points.first().at, now - 3_600_000)
-        val lo = floor(min(temps.min(), s.onBelow) - 1)
-        val hi = ceil(max(temps.max(), s.offAbove) + 1)
-        fun x(t: Long) = left + (t - from).toFloat() / (now - from) * (size.width - left)
-        fun y(t: Double) = ((hi - t) / (hi - lo)).toFloat() * bottom
-        points.forEachIndexed { i, p ->
-            if (p.on == true) {
-                val end = min(points.getOrNull(i + 1)?.at ?: now, p.at + 600_000)
-                drawRect(colors.secondaryContainer, Offset(x(p.at), 0f), Size(x(end) - x(p.at) + 0.5f, bottom))
-            }
-        }
-        for (t in listOf(s.onBelow, s.offAbove)) {
-            drawLine(colors.outline, Offset(left, y(t)), Offset(size.width, y(t)), 1.dp.toPx(), pathEffect = PathEffect.dashPathEffect(floatArrayOf(10f, 10f)))
-            val label = measure.measure("${Settings.show(t)}°", style)
-            drawText(label, topLeft = Offset(0f, y(t) - label.size.height / 2))
-        }
-        val path = Path()
-        var last = 0L
-        for (p in points) {
-            val t = p.temp ?: continue
-            if (p.at - last > 900_000) path.moveTo(x(p.at), y(t)) else path.lineTo(x(p.at), y(t))
-            last = p.at
-        }
-        drawPath(path, colors.primary, style = Stroke(2.5.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round))
-        drawText(measure.measure(clock(from), style), topLeft = Offset(left, bottom + 4.dp.toPx()))
-        val end = measure.measure(clock(now), style)
-        drawText(end, topLeft = Offset(size.width - end.size.width, bottom + 4.dp.toPx()))
+        if (v.events.size > 6) TextButton({ all = !all }) { Text(if (all) "Show less" else "Show more") }
     }
 }
 
@@ -213,6 +159,7 @@ fun SettingsScreen(saved: Settings, found: List<Found>?, finding: Boolean, chang
     val typed = NUMBERS.fold(draft) { s, n -> texts[n.key]!!.replace(',', '.').toDoubleOrNull()?.let { n.set(s, it) } ?: s }
     val broken = NUMBERS.firstOrNull { n -> texts[n.key]!!.replace(',', '.').toDoubleOrNull().let { it == null || n.whole && it % 1.0 != 0.0 } }
     val dirty = typed != base || broken != null
+    val focus = LocalFocusManager.current
 
     fun period(i: Int, p: Period) { draft = draft.copy(schedule = draft.schedule.toMutableList().also { it[i] = p }) }
 
@@ -266,8 +213,11 @@ fun SettingsScreen(saved: Settings, found: List<Found>?, finding: Boolean, chang
         if (dirty) Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceVariant).padding(horizontal = 20.dp, vertical = 10.dp)) {
             message?.let { Text(it, color = MaterialTheme.colorScheme.primary) }
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                Button({ message = if (broken != null) "${broken.label}: enter a ${if (broken.whole) "whole " else ""}number" else change(typed.copy(enabled = saved.enabled)) }) { Text("Save") }
-                TextButton({ draft = base; texts = NUMBERS.associate { it.key to Settings.show(it.get(base)) }; message = null }) { Text("Undo changes") }
+                Button({
+                    message = if (broken != null) "${broken.label}: enter a ${if (broken.whole) "whole " else ""}number" else change(typed.copy(enabled = saved.enabled))
+                    if (message == null) focus.clearFocus()     // closes the keyboard, which brings the tabs back
+                }) { Text("Save") }
+                TextButton({ draft = base; texts = NUMBERS.associate { it.key to Settings.show(it.get(base)) }; message = null; focus.clearFocus() }) { Text("Undo changes") }
             }
         }
     }
