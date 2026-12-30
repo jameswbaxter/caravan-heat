@@ -64,7 +64,9 @@ class HeatService : Service() {
             getSystemService(android.app.NotificationManager::class.java).notify(Notices.RUNNING, Notices.running(this, heat.view.value))
             if (!heat.active(System.currentTimeMillis())) lock.release()
             val gap = if (heat.view.value.busy) 5_000L else heat.settings.pollS * 1000L
-            withTimeoutOrNull((began + gap - System.currentTimeMillis()).coerceAtLeast(1_000)) { heat.wake.receive() }
+            // Don't wait past the end of the period: that is when the heater goes off and the app goes to sleep.
+            val next = minOf(began + gap, Schedule.end(heat.settings.schedule, began) ?: Long.MAX_VALUE)
+            withTimeoutOrNull((next - System.currentTimeMillis()).coerceAtLeast(1_000)) { heat.wake.receive() }
         }
         if (lock.isHeld) lock.release()
         withContext(Dispatchers.Main) {
