@@ -44,7 +44,7 @@ data class Memory(
 }
 
 /** The control rules. No Android, Bluetooth or clock in here: callers pass in readings and the time. */
-class Controller(settings: Settings, var memory: Memory = Memory(), private val boot: Long, private val log: (String) -> Unit = {}) {
+class Controller(settings: Settings, var memory: Memory = Memory(), private var began: Long, private val log: (String) -> Unit = {}) {
     var settings = settings
         private set
     private var temps = listOf<Pair<Long, Double>>()
@@ -62,6 +62,13 @@ class Controller(settings: Settings, var memory: Memory = Memory(), private val 
 
     private val minute = 60_000L
 
+    /** True while there is something to control. Outside the schedule with the heater off, the app can sleep. */
+    fun active(now: Long) = memory.pending != null ||
+        settings.enabled && (memory.expected == true || Schedule.end(settings.schedule, now) != null)
+
+    /** Cycles are starting again after a sleep, so the thermometer gets its full grace time. */
+    fun woke(now: Long) { began = now }
+
     fun observe(now: Long, r: Reading) {
         temps = temps.takeLast(9) + (now to r.temp)
         reading = r
@@ -74,6 +81,7 @@ class Controller(settings: Settings, var memory: Memory = Memory(), private val 
 
     fun observe(now: Long, h: HeaterStatus?) {
         heater = h ?: run { heater = null; return }
+        val seen = heaterAt
         heaterAt = now
         val p = memory.pending
         val was = memory.expected
@@ -90,7 +98,12 @@ class Controller(settings: Settings, var memory: Memory = Memory(), private val 
             }
             h.on != was -> {
                 changed(now, h.on, false)
-                if (settings.enabled && h.fault == 0) pause(now, "Heater was switched ${word(h.on)} outside the app")
+                if (settings.enabled && h.fault == 0) {
+                    // A change found just after waking was made before this scheduled start, so the start ends its pause.
+                    val start = Schedule.lastStart(settings.schedule, now) ?: 0
+                    val slept = seen < start && now - start < 15 * minute && Schedule.end(settings.schedule, now) != null
+                    pause(if (slept) start - 1 else now, "Heater was switched ${word(h.on)} outside the app")
+                }
             }
         }
         if (h.fault != 0 && memory.lockout == null) lock("Heater fault code ${h.fault}")
@@ -167,7 +180,7 @@ class Controller(settings: Settings, var memory: Memory = Memory(), private val 
         val t = temp(now)
         return when {
             (heater?.fault ?: 0) != 0 -> "heater fault code ${heater?.fault}"
-            now - max(readingAt, boot) > s.staleMin * minute -> "no reading from the thermometer"
+            now - max(readingAt, began) > s.staleMin * minute -> "no reading from the thermometer"
             phoneLow -> "phone battery is low"
             Schedule.end(s.schedule, now) == null -> "outside the schedule"
             t != null && t >= s.offAbove -> "$t °C reached"

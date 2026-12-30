@@ -4,7 +4,7 @@ title: "Caravan Heat Android app"
 status: current
 status_since: 2026-12-26
 summary: "What the Caravan Heat app shows and does: the Heat and Settings tabs, the widget and notifications, when it turns the heater on and off, its safety rules, and what it stores."
-last_verified: 2026-12-26
+last_verified: 2026-12-30
 relations:
   traces_to:
     - AH-SPEC-airheater-ble-protocol
@@ -31,7 +31,8 @@ On a Pixel 10 Pro XL it reads the real heater and thermometer. **Turn on** and *
 - The Govee's temperature, large, with one line saying what the app is doing or waiting for, the heater's state and supply voltage, and the time of the last reading.
 - A switch for automatic heating, with the current or next scheduled period.
 - **Turn on** and **Turn off**, which pause automatic heating ([AH-DR-0003](../decisions/0003-a-manual-change-pauses-automatic-heating.md)). **Back to automatic** shows while paused.
-- A chart of the last 24 hours, with heater-on time shaded, and a list of recent activity.
+- A history chart covering up to 7 days, with each heater run shaded and its on and off times above it where they fit. Dragging sideways scrolls, pinching zooms from 15 minutes to 7 days, and buttons set common ranges. **Latest** returns to the newest reading.
+- The 6 newest activity entries, with **Show more** for up to 40.
 - Warnings for missing Bluetooth permission, Bluetooth off, battery limits, and blocked starts.
 
 ### Settings tab
@@ -39,7 +40,7 @@ On a Pixel 10 Pro XL it reads the real heater and thermometer. **Turn on** and *
 - Schedule periods, each with a start, an end and the days it starts on. An end at or before the start is on the next day. Periods that touch count as one.
 - Temperatures, power level, timings, safety limits, heater passkey and both device addresses.
 - **Find devices nearby** lists heaters named `BYD-` or `BAC-` and thermometers named `GVH5075`.
-- Changes apply when **Save** is tapped, and a value out of range is refused with the reason.
+- Changes apply when **Save** is tapped, which also closes the keyboard. A value out of range is refused with the reason.
 
 | Setting | Default |
 |---|---|
@@ -65,10 +66,12 @@ On a Pixel 10 Pro XL it reads the real heater and thermometer. **Turn on** and *
 
 ### Background, notifications and widget
 
-- A foreground service runs while automatic heating is on, a command is waiting, or the app is open. It starts again after a phone restart, an app update, or being killed.
-- Its permanent notification shows the temperature and state, with **Turn off** while the heater is on.
+- A foreground service runs during scheduled periods while automatic heating is on, while the heater was last seen on with automatic heating on, while a command is waiting, or while the app is open. It starts again after being killed, and after a phone restart or app update if it is needed.
+- Outside the schedule, once the heater is confirmed off, the service stops. There is then no Bluetooth, wake lock, permanent notification or temperature history. One exact alarm wakes the app at the next scheduled start, and is set again after a restart, an app update or a clock or time zone change.
+- A heater switched on by hand while the app is asleep is noticed when the app is opened or at the next scheduled start. At a scheduled start, automatic heating takes it over.
+- The service's notification shows the temperature and state, with **Turn off** while the heater is on.
 - A separate alert appears when starts are blocked, and when the heater was last seen running and has been out of reach for 5 minutes.
-- One 4×1 widget shows the same, with **Turn off** while the heater is on. It has no control that turns the heater on.
+- One 4×1 widget shows the same, or when the app will next wake, with **Turn off** while the heater is on. It has no control that turns the heater on.
 
 ### Stored data
 

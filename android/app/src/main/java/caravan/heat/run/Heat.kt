@@ -13,12 +13,16 @@ import caravan.heat.core.Action
 import caravan.heat.core.Controller
 import caravan.heat.core.HeaterStatus
 import caravan.heat.core.Reading
+import caravan.heat.core.Schedule
 import caravan.heat.core.Settings
 import caravan.heat.widget.HeatWidget
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 
 data class View(
     val now: Long = 0, val settings: Settings = Settings(), val temp: Double? = null, val reading: Reading? = null, val readingAt: Long = 0,
@@ -33,7 +37,7 @@ class Heat private constructor(private val context: Context) {
     val radio = Radio(context)
     private val boot = System.currentTimeMillis()
     private var events = store.events()
-    private var points = store.points(boot - DAY)
+    private var points = store.points(boot - HISTORY)
     private val controller = Controller(store.settings, store.memory, boot, ::log)
     private val state = MutableStateFlow(View())
     val view: StateFlow<View> = state
@@ -52,14 +56,17 @@ class Heat private constructor(private val context: Context) {
     }
 
     /** True while there is a reason to keep the service alive. */
-    val needed get() = synchronized(this) { controller.settings.enabled || controller.memory.pending != null || visible }
+    val needed get() = visible || active(System.currentTimeMillis())
 
     /** True while the timing matters, so the phone's processor must stay awake. */
-    fun active(now: Long) = synchronized(this) {
-        val c = controller
-        c.memory.pending != null || c.settings.enabled &&
-            (c.memory.expected == true || caravan.heat.core.Schedule.end(c.settings.schedule, now) != null)
-    }
+    fun active(now: Long) = synchronized(this) { controller.active(now) }
+
+    fun woke() = synchronized(this) { controller.woke(System.currentTimeMillis()) }
+
+    fun show() { visible = true; publish() }
+
+    /** The app left the screen. Ends the current wait if that was the only reason to run. */
+    fun hide() { visible = false; if (!needed) wake.trySend(Unit) }
 
     val settings get() = synchronized(this) { controller.settings }
 
@@ -108,7 +115,7 @@ class Heat private constructor(private val context: Context) {
         val p = Point(now, reading?.temp, status?.on)
         synchronized(this) {
             store.add(p, "${status?.step ?: ""},${status?.volts ?: ""},${status?.fault ?: ""},${reading?.humidity ?: ""}")
-            points = points.filter { now - it.at < DAY } + p
+            points = points.filter { now - it.at < HISTORY } + p
         }
         publish()
         warn(now, status)
@@ -142,14 +149,19 @@ class Heat private constructor(private val context: Context) {
         state.value = synchronized(this) {
             val c = controller
             val now = System.currentTimeMillis()
-            View(now, c.settings, c.temp(now), c.reading, c.readingAt, c.heater, c.memory.expected == true, c.summary(now), c.paused && c.settings.enabled,
+            // The widget keeps showing this until the app wakes, so leave out a temperature that would go stale.
+            val asleep = c.settings.enabled && !needed
+            val next = Schedule.nextStart(c.settings.schedule, now)
+            val summary = if (!asleep || c.memory.lockout != null) c.summary(now) else if (next == null) "Nothing scheduled"
+                else "Asleep until ${SimpleDateFormat("EEE HH:mm", Locale.getDefault()).format(Date(next))}"
+            View(now, c.settings, if (asleep) null else c.temp(now), c.reading, c.readingAt, c.heater, c.memory.expected == true, summary, c.paused && c.settings.enabled,
                 c.memory.pending != null, c.memory.lockout, points, events)
         }
         HeatWidget.update(context, state.value)
     }
 
     companion object {
-        private const val DAY = 86_400_000L
+        private const val HISTORY = 7 * 86_400_000L
         @Volatile private var it: Heat? = null
         fun get(context: Context) = it ?: synchronized(this) { it ?: Heat(context.applicationContext).also { h -> it = h } }
 
